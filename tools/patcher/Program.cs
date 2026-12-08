@@ -66,6 +66,10 @@ Console.WriteLine($"Using FreeType FT_FaceRec->glyph offset = {ftGlyphOffset}");
     PatchFnaInvalidateDepthOnRtSwitch(fnaMod);
     Console.WriteLine("Patched FNA: OpenGLDevice.SetRenderTargets (TBDR depth/stencil invalidate)");
 
+    // Keep networking alive while backgrounded: suppress Draw/EGL calls cleanly when paused
+    PatchFnaBackgroundBeginDraw(fnaMod);
+    Console.WriteLine("Patched FNA: Game.BeginDraw (AndroidShouldSuppressDraw background hook)");
+
     // Rename assembly inside metadata? No, keep AssemblyName "FNA" so UnrailedGame references match!
     fnaMod.Write(Path.Combine(dstDir, "FNA.dll"));
     Console.WriteLine("Wrote patched FNA.dll");
@@ -388,6 +392,9 @@ Console.WriteLine($"Using FreeType FT_FaceRec->glyph offset = {ftGlyphOffset}");
 
     PatchSkipSpotlightHints(mod);
     Console.WriteLine("Patched Y.Yh.C(ES) (auto-skip dimmed spotlight tutorial hints)");
+
+    PatchAndroidDynamicInput(mod);
+    Console.WriteLine("Patched F.FB.A(GameTime) & input wrappers (dynamic Touch <-> Gamepad switching)");
 
     mod.Write(Path.Combine(dstDir, "UnrailedPCEpic.dll"));
     Console.WriteLine("Wrote patched UnrailedPCEpic.dll");
@@ -1644,4 +1651,112 @@ static void PatchSkipSpotlightHints(ModuleDefinition mod)
     il.Append(il.Create(OpCodes.Ldc_I4_0));
     il.Append(il.Create(OpCodes.Stfld, fldCda));
     il.Append(il.Create(OpCodes.Ret));
+}
+
+static void PatchFnaBackgroundBeginDraw(ModuleDefinition fnaMod)
+{
+    var tGame = fnaMod.Types.First(t => t.FullName == "Microsoft.Xna.Framework.Game");
+    var mTick = tGame.Methods.First(m => m.Name == "Tick" && m.Parameters.Count == 0);
+    var mSleepRef = mTick.Body.Instructions
+        .Where(i => i.OpCode == OpCodes.Call && i.Operand is MethodReference mr && mr.Name == "Sleep" && mr.Parameters.Count == 1)
+        .Select(i => (MethodReference)i.Operand)
+        .First();
+
+    var mBeginDraw = tGame.Methods.First(m => m.Name == "BeginDraw" && m.Parameters.Count == 0);
+
+    var funcBoolType = MakeCoreDelegateType(fnaMod, isFunc: true, fnaMod.TypeSystem.Boolean);
+    var fldSuppress = new FieldDefinition("AndroidShouldSuppressDraw", FieldAttributes.Public | FieldAttributes.Static, funcBoolType);
+    tGame.Fields.Add(fldSuppress);
+    var mInvokeFuncBool = ImportGenericInvoke(fnaMod, funcBoolType);
+
+    mBeginDraw.Body.SimplifyMacros();
+    var il = mBeginDraw.Body.GetILProcessor();
+    var first = mBeginDraw.Body.Instructions[0];
+
+    il.InsertBefore(first, il.Create(OpCodes.Ldsfld, fldSuppress));
+    il.InsertBefore(first, il.Create(OpCodes.Brfalse, first));
+    il.InsertBefore(first, il.Create(OpCodes.Ldsfld, fldSuppress));
+    il.InsertBefore(first, il.Create(OpCodes.Callvirt, mInvokeFuncBool));
+    il.InsertBefore(first, il.Create(OpCodes.Brfalse, first));
+    il.InsertBefore(first, il.Create(OpCodes.Ldc_I4, 16));
+    il.InsertBefore(first, il.Create(OpCodes.Call, mSleepRef));
+    il.InsertBefore(first, il.Create(OpCodes.Ldc_I4_0));
+    il.InsertBefore(first, il.Create(OpCodes.Ret));
+
+    mBeginDraw.Body.OptimizeMacros();
+}
+
+static void PatchAndroidDynamicInput(ModuleDefinition mod)
+{
+    static void MakeFieldPublic(TypeDefinition t, string name)
+    {
+        var fld = t.Fields.First(f => f.Name == name);
+        fld.IsPrivate = false;
+        fld.IsFamily = false;
+        fld.IsAssembly = false;
+        fld.IsPublic = true;
+    }
+
+    var tFb = mod.Types.First(t => t.FullName == "F.FB");
+    tFb.IsPublic = true;
+    MakeFieldPublic(tFb, "abT");
+    MakeFieldPublic(tFb, "abu");
+    MakeFieldPublic(tFb, "abV");
+    MakeFieldPublic(tFb, "abv");
+
+    var tOi = mod.Types.First(t => t.FullName == "o.oi");
+    tOi.IsPublic = true;
+    MakeFieldPublic(tOi, "BPW");
+    var mOiG = tOi.Methods.First(m => m.Name == "G" && m.Parameters.Count == 0 && !m.IsStatic);
+    mOiG.IsPrivate = false;
+    mOiG.IsFamily = false;
+    mOiG.IsAssembly = false;
+    mOiG.IsPublic = true;
+
+    var tDh = mod.Types.First(t => t.FullName == "D.Dh");
+    tDh.IsPublic = true;
+
+    var act1Type = MakeCoreDelegateType(mod, isFunc: false, mod.TypeSystem.Object);
+    var fldAfterPoll = new FieldDefinition("AndroidAfterInputPoll", FieldAttributes.Public | FieldAttributes.Static, act1Type);
+    tFb.Fields.Add(fldAfterPoll);
+    var mInvokeAct1 = ImportGenericInvoke(mod, act1Type);
+
+    var mFbA = tFb.Methods.First(m =>
+        !m.IsStatic &&
+        m.Name == "A" &&
+        m.Parameters.Count == 1 &&
+        m.Parameters[0].ParameterType.FullName == "Microsoft.Xna.Framework.GameTime");
+
+    mFbA.Body.SimplifyMacros();
+    var insns = mFbA.Body.Instructions;
+    Instruction? ldargAbx = null;
+    for (int i = 1; i < insns.Count; i++)
+    {
+        if (insns[i].OpCode == OpCodes.Ldfld &&
+            insns[i].Operand is FieldReference fr &&
+            fr.Name == "abX" &&
+            (insns[i - 1].OpCode == OpCodes.Ldarg_0 ||
+             (insns[i - 1].OpCode == OpCodes.Ldarg && Equals(insns[i - 1].Operand, mFbA.Body.ThisParameter))))
+        {
+            ldargAbx = insns[i - 1];
+            break;
+        }
+    }
+    if (ldargAbx == null)
+        throw new Exception("Failed to find `ldarg.0; ldfld abX` in F.FB.A(GameTime)");
+
+    var il = mFbA.Body.GetILProcessor();
+    // Preserve ldargAbx object as NOP so any leave/branch/ExceptionHandler.HandlerEnd targeting it enters our hook cleanly.
+    ldargAbx.OpCode = OpCodes.Nop;
+    ldargAbx.Operand = null;
+
+    var origLdarg = il.Create(OpCodes.Ldarg_0);
+    il.InsertAfter(ldargAbx, origLdarg);
+    il.InsertBefore(origLdarg, il.Create(OpCodes.Ldsfld, fldAfterPoll));
+    il.InsertBefore(origLdarg, il.Create(OpCodes.Brfalse, origLdarg));
+    il.InsertBefore(origLdarg, il.Create(OpCodes.Ldsfld, fldAfterPoll));
+    il.InsertBefore(origLdarg, il.Create(OpCodes.Ldarg_0));
+    il.InsertBefore(origLdarg, il.Create(OpCodes.Callvirt, mInvokeAct1));
+
+    mFbA.Body.OptimizeMacros();
 }

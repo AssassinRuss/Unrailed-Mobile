@@ -40,11 +40,32 @@ static std::atomic<ManagedGetStrFn> g_get_online_status{nullptr};
 static std::atomic<ManagedGetStrFn> g_get_managed_telemetry{nullptr};
 static std::atomic<ManagedTextInputResultFn> g_text_input_result{nullptr};
 static std::atomic<ManagedActionFn> g_clear_pings{nullptr};
+static std::atomic<ManagedSetIntFn> g_managed_input_mode{nullptr};
+static std::atomic<bool> g_java_paused{false};
+static std::atomic<bool> g_sdl_paused{false};
 
 static std::mutex g_jni_mtx;
 static JavaVM* g_jvm = nullptr;
 static jobject g_activity = nullptr;
 static jmethodID g_show_text_input_mid = nullptr;
+static jmethodID g_set_auto_gamepad_mode_mid = nullptr;
+
+static int SDLCALL OnSdlLifecycleEvent(void* /*userdata*/, SDL_Event* event) {
+    if (!event) return 1;
+    switch (event->type) {
+        case SDL_APP_WILLENTERBACKGROUND:
+        case SDL_APP_DIDENTERBACKGROUND:
+            g_sdl_paused.store(true);
+            break;
+        case SDL_APP_WILLENTERFOREGROUND:
+        case SDL_APP_DIDENTERFOREGROUND:
+            g_sdl_paused.store(false);
+            break;
+        default:
+            break;
+    }
+    return 1;
+}
 
 namespace {
 
@@ -334,6 +355,52 @@ void unrailed_set_managed_main(ManagedMainFn fn) {
 }
 
 extern "C" __attribute__((visibility("default")))
+int unrailed_is_app_paused() {
+    if (g_java_paused.load() || g_sdl_paused.load()) {
+        return 1;
+    }
+    return (SDL_GL_GetCurrentContext() == nullptr) ? 1 : 0;
+}
+
+extern "C" __attribute__((visibility("default")))
+void unrailed_set_managed_input_mode_callback(ManagedSetIntFn fn) {
+    g_managed_input_mode.store(fn);
+    LOGI("Registered managed input mode callback %p", reinterpret_cast<void*>(fn));
+}
+
+extern "C" __attribute__((visibility("default")))
+void unrailed_notify_input_mode_to_java(int isGamepad) {
+    JavaVM* jvm = nullptr;
+    jobject act = nullptr;
+    jmethodID mid = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(g_jni_mtx);
+        jvm = g_jvm;
+        act = g_activity;
+        mid = g_set_auto_gamepad_mode_mid;
+    }
+    if (!jvm || !act || !mid) return;
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    jint st = jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    if (st == JNI_EDETACHED) {
+        if (jvm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) {
+            return;
+        }
+        attached = true;
+    } else if (st != JNI_OK || !env) {
+        return;
+    }
+    env->CallVoidMethod(act, mid, isGamepad ? JNI_TRUE : JNI_FALSE);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+    if (attached) {
+        jvm->DetachCurrentThread();
+    }
+}
+
+extern "C" __attribute__((visibility("default")))
 void unrailed_set_online_callbacks(
         ManagedGetStrFn startLogin,
         ManagedActionFn logout,
@@ -349,6 +416,7 @@ void unrailed_set_online_callbacks(
 }
 
 extern "C" int SDL_main(int argc, char* argv[]) {
+    SDL_AddEventWatch(&OnSdlLifecycleEvent, nullptr);
     SDL_AndroidSetPreSwapHook(&OnAndroidPreSwap);
     SDL_AndroidSetSwapHook(&OnAndroidSwap);
     LOGI("SDL_main entered on thread, waiting for managed entry...");
@@ -393,8 +461,13 @@ Java_com_mobileports_unrailed_UnrailedActivity_nativeBindActivity(
     g_show_text_input_mid = cls
         ? env->GetMethodID(cls, "showNativeTextInput", "(Ljava/lang/String;Ljava/lang/String;I)V")
         : nullptr;
+    g_set_auto_gamepad_mode_mid = cls
+        ? env->GetMethodID(cls, "setAutoGamepadMode", "(Z)V")
+        : nullptr;
     if (cls) env->DeleteLocalRef(cls);
-    LOGI("Bound UnrailedActivity for native text input (mid=%p)", reinterpret_cast<void*>(g_show_text_input_mid));
+    LOGI("Bound UnrailedActivity (textMid=%p, gamepadMid=%p)",
+         reinterpret_cast<void*>(g_show_text_input_mid),
+         reinterpret_cast<void*>(g_set_auto_gamepad_mode_mid));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -406,6 +479,27 @@ Java_com_mobileports_unrailed_UnrailedActivity_nativeUnbindActivity(
         g_activity = nullptr;
     }
     g_show_text_input_mid = nullptr;
+    g_set_auto_gamepad_mode_mid = nullptr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mobileports_unrailed_UnrailedActivity_nativeSetAppPaused(
+        JNIEnv* env, jclass cls, jboolean paused) {
+    g_java_paused.store(paused != JNI_FALSE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mobileports_unrailed_UnrailedActivity_nativeNotifyTouchInput(
+        JNIEnv* env, jclass cls) {
+    auto fn = g_managed_input_mode.load();
+    if (fn) fn(0);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mobileports_unrailed_UnrailedActivity_nativeNotifyGamepadInput(
+        JNIEnv* env, jclass cls) {
+    auto fn = g_managed_input_mode.load();
+    if (fn) fn(1);
 }
 
 extern "C" JNIEXPORT void JNICALL

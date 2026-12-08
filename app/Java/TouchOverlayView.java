@@ -52,6 +52,7 @@ public class TouchOverlayView extends View {
     private final DashPathEffect dashEffect = new DashPathEffect(new float[] { 12f, 8f }, 0f);
 
     private boolean controlsVisible = true;
+    private boolean autoHiddenByGamepad = false;
     private boolean editMode = false;
     private float globalOpacity = 1.0f;
     private int viewW = 0, viewH = 0;
@@ -131,6 +132,23 @@ public class TouchOverlayView extends View {
 
     public boolean isControlsVisible() {
         return controlsVisible;
+    }
+
+    public boolean isAutoHiddenByGamepad() {
+        return autoHiddenByGamepad;
+    }
+
+    public void setAutoHiddenByGamepad(boolean hidden) {
+        if (this.autoHiddenByGamepad == hidden) return;
+        this.autoHiddenByGamepad = hidden;
+        if (hidden) {
+            releaseAllInputs();
+        }
+        invalidate();
+    }
+
+    private boolean isEffectivelyVisible() {
+        return controlsVisible && !autoHiddenByGamepad;
     }
 
     public void setControlsVisible(boolean visible) {
@@ -263,7 +281,7 @@ public class TouchOverlayView extends View {
         }
     }
 
-    private void releaseAllInputs() {
+    public void releaseAllInputs() {
         stickPointerId = -1;
         knobX = stickCx;
         knobY = stickCy;
@@ -347,7 +365,7 @@ public class TouchOverlayView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (!controlsVisible && !editMode) return;
+        if (!isEffectivelyVisible() && !editMode) return;
 
         if (editMode) {
             canvas.drawColor(Color.argb(68, 0, 0, 0));
@@ -433,7 +451,7 @@ public class TouchOverlayView extends View {
         if (editMode) {
             return handleEditTouch(ev);
         }
-        if (!controlsVisible) return false;
+        if (!isEffectivelyVisible()) return false;
 
         int action = ev.getActionMasked();
         int idx = ev.getActionIndex();

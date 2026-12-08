@@ -10,6 +10,7 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.input.InputManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,6 +20,7 @@ import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.InputDevice;
+import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -49,6 +51,7 @@ public class UnrailedActivity extends SDLActivity {
     private static final String KEY_HOST_IP = "target_host_ip";
 
     private TouchOverlayView touchOverlay;
+    private LinearLayout utilityBar;
     private LinearLayout padEditorBar;
     private Button btnPad;
     private TelemetryMonitor telemetryMonitor;
@@ -56,7 +59,37 @@ public class UnrailedActivity extends SDLActivity {
     private AlertDialog activeTextInputDialog;
     private boolean hudVisible = false;
     private boolean syncingSliders = false;
+    private InputManager inputManager;
+    private boolean knownGamepadConnected = false;
+    private final AtomicBoolean autoGamepadMode = new AtomicBoolean(false);
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final InputManager.InputDeviceListener inputDeviceListener = new InputManager.InputDeviceListener() {
+        @Override
+        public void onInputDeviceAdded(int deviceId) {
+            try { SDLControllerManager.pollInputDevices(); } catch (Throwable ignored) {}
+            if (isPhysicalGamepadDevice(deviceId)) {
+                knownGamepadConnected = true;
+                setAutoGamepadMode(true);
+                try { nativeNotifyGamepadInput(); } catch (Throwable ignored) {}
+            }
+        }
+
+        @Override
+        public void onInputDeviceChanged(int deviceId) {
+            try { SDLControllerManager.pollInputDevices(); } catch (Throwable ignored) {}
+            syncGamepadConnectionTransition();
+        }
+
+        @Override
+        public void onInputDeviceRemoved(int deviceId) {
+            try { SDLControllerManager.pollInputDevices(); } catch (Throwable ignored) {}
+            if (!hasConnectedGamepad()) {
+                knownGamepadConnected = false;
+                setAutoGamepadMode(false);
+                try { nativeNotifyTouchInput(); } catch (Throwable ignored) {}
+            }
+        }
+    };
     private final Runnable hudTicker = new Runnable() {
         @Override
         public void run() {
@@ -78,6 +111,9 @@ public class UnrailedActivity extends SDLActivity {
     public static native void nativeTriggerEpicPoll();
     public static native void nativeSetOnlineMode(boolean online);
     public static native String nativeGetOnlineStatus();
+    public static native void nativeSetAppPaused(boolean paused);
+    public static native void nativeNotifyTouchInput();
+    public static native void nativeNotifyGamepadInput();
 
     @Override
     protected String[] getLibraries() {
@@ -115,6 +151,7 @@ public class UnrailedActivity extends SDLActivity {
             mLayout.addView(touchOverlay, ovLp);
 
             LinearLayout bar = new LinearLayout(this);
+            utilityBar = bar;
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setGravity(Gravity.END | Gravity.TOP);
             bar.setFocusable(false);
@@ -219,6 +256,17 @@ public class UnrailedActivity extends SDLActivity {
             setupPadEditorBar();
             mLayout.addView(bar, barLp);
             refocusSurface();
+        }
+
+        inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (inputManager != null) {
+            inputManager.registerInputDeviceListener(inputDeviceListener, uiHandler);
+        }
+        try { SDLControllerManager.pollInputDevices(); } catch (Throwable ignored) {}
+        knownGamepadConnected = hasConnectedGamepad();
+        if (knownGamepadConnected) {
+            setAutoGamepadMode(true);
+            try { nativeNotifyGamepadInput(); } catch (Throwable ignored) {}
         }
     }
 
@@ -448,11 +496,36 @@ public class UnrailedActivity extends SDLActivity {
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev != null) {
+            int action = ev.getActionMasked();
+            if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) &&
+                (ev.getSource() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN) {
+                boolean inEdit = (touchOverlay != null && touchOverlay.isEditMode());
+                float rx = ev.getRawX();
+                float ry = ev.getRawY();
+                boolean overUiBar = isPointInsideView(rx, ry, utilityBar)
+                    || isPointInsideView(rx, ry, padEditorBar)
+                    || isPointInsideView(rx, ry, hudView);
+                if (!inEdit && !overUiBar) {
+                    setAutoGamepadMode(false);
+                    try { nativeNotifyTouchInput(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
     public boolean dispatchGenericMotionEvent(MotionEvent ev) {
         if (ev != null) {
             int src = ev.getSource();
             if ((src & InputDevice.SOURCE_CLASS_JOYSTICK) != 0 ||
                 (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
+                if (hasMeaningfulJoystickMotion(ev)) {
+                    setAutoGamepadMode(true);
+                    try { nativeNotifyGamepadInput(); } catch (Throwable ignored) {}
+                }
                 if (SDLControllerManager.handleJoystickMotionEvent(ev)) {
                     return true;
                 }
@@ -463,22 +536,111 @@ public class UnrailedActivity extends SDLActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent ev) {
-        if (ev != null && SDLControllerManager.isDeviceSDLJoystick(ev.getDeviceId())) {
+        if (ev != null && isPhysicalGamepadEvent(ev)) {
             int kc = ev.getKeyCode();
             if (kc != KeyEvent.KEYCODE_VOLUME_UP &&
                 kc != KeyEvent.KEYCODE_VOLUME_DOWN &&
                 kc != KeyEvent.KEYCODE_VOLUME_MUTE &&
-                kc != KeyEvent.KEYCODE_BACK &&
-                mSurface != null) {
-                if (!mSurface.hasFocus()) {
-                    refocusSurface();
+                kc != KeyEvent.KEYCODE_BACK) {
+                if (ev.getAction() == KeyEvent.ACTION_DOWN) {
+                    setAutoGamepadMode(true);
+                    try { nativeNotifyGamepadInput(); } catch (Throwable ignored) {}
                 }
-                if (mSurface.dispatchKeyEvent(ev)) {
-                    return true;
+                if (mSurface != null) {
+                    if (!mSurface.hasFocus()) {
+                        refocusSurface();
+                    }
+                    if (mSurface.dispatchKeyEvent(ev)) {
+                        return true;
+                    }
                 }
             }
         }
         return super.dispatchKeyEvent(ev);
+    }
+
+    private static boolean isPhysicalGamepadDevice(int deviceId) {
+        if (deviceId <= 0) return false;
+        if (SDLControllerManager.isDeviceSDLJoystick(deviceId)) return true;
+        InputDevice dev = InputDevice.getDevice(deviceId);
+        if (dev == null || dev.isVirtual()) return false;
+        int src = dev.getSources();
+        return ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD)
+            || ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK);
+    }
+
+    private static boolean isPhysicalGamepadEvent(InputEvent ev) {
+        if (ev == null) return false;
+        int src = ev.getSource();
+        if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (src & InputDevice.SOURCE_CLASS_JOYSTICK) != 0) {
+            return ev.getDeviceId() > 0;
+        }
+        return SDLControllerManager.isDeviceSDLJoystick(ev.getDeviceId());
+    }
+
+    private static boolean hasMeaningfulJoystickMotion(MotionEvent ev) {
+        return Math.abs(ev.getAxisValue(MotionEvent.AXIS_X)) > 0.25f
+            || Math.abs(ev.getAxisValue(MotionEvent.AXIS_Y)) > 0.25f
+            || Math.abs(ev.getAxisValue(MotionEvent.AXIS_Z)) > 0.25f
+            || Math.abs(ev.getAxisValue(MotionEvent.AXIS_RZ)) > 0.25f
+            || Math.abs(ev.getAxisValue(MotionEvent.AXIS_HAT_X)) > 0.5f
+            || Math.abs(ev.getAxisValue(MotionEvent.AXIS_HAT_Y)) > 0.5f
+            || ev.getAxisValue(MotionEvent.AXIS_LTRIGGER) > 0.20f
+            || ev.getAxisValue(MotionEvent.AXIS_RTRIGGER) > 0.20f
+            || ev.getAxisValue(MotionEvent.AXIS_BRAKE) > 0.20f
+            || ev.getAxisValue(MotionEvent.AXIS_GAS) > 0.20f;
+    }
+
+    private boolean hasConnectedGamepad() {
+        int[] ids = InputDevice.getDeviceIds();
+        if (ids == null) return false;
+        for (int id : ids) {
+            if (isPhysicalGamepadDevice(id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void syncGamepadConnectionTransition() {
+        boolean connected = hasConnectedGamepad();
+        if (connected != knownGamepadConnected) {
+            knownGamepadConnected = connected;
+            setAutoGamepadMode(connected);
+            try {
+                if (connected) {
+                    nativeNotifyGamepadInput();
+                } else {
+                    nativeNotifyTouchInput();
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static boolean isPointInsideView(float rawX, float rawY, View v) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return false;
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return rawX >= loc[0] && rawX <= loc[0] + v.getWidth()
+            && rawY >= loc[1] && rawY <= loc[1] + v.getHeight();
+    }
+
+    public void setAutoGamepadMode(final boolean enabled) {
+        autoGamepadMode.set(enabled);
+        Runnable apply = new Runnable() {
+            @Override
+            public void run() {
+                if (touchOverlay != null && !touchOverlay.isEditMode()) {
+                    touchOverlay.setAutoHiddenByGamepad(enabled);
+                }
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            apply.run();
+        } else {
+            uiHandler.post(apply);
+        }
     }
 
     private void toggleHudOverlay() {
@@ -664,6 +826,9 @@ public class UnrailedActivity extends SDLActivity {
             try { activeTextInputDialog.dismiss(); } catch (Throwable ignored) {}
             activeTextInputDialog = null;
         }
+        if (inputManager != null) {
+            try { inputManager.unregisterInputDeviceListener(inputDeviceListener); } catch (Throwable ignored) {}
+        }
         try { nativeUnbindActivity(); } catch (Throwable ignored) {}
         if (telemetryMonitor != null) {
             telemetryMonitor.stop();
@@ -672,9 +837,21 @@ public class UnrailedActivity extends SDLActivity {
     }
 
     @Override
+    protected void onPause() {
+        if (touchOverlay != null) {
+            touchOverlay.releaseAllInputs();
+        }
+        try { nativeSetAppPaused(true); } catch (Throwable ignored) {}
+        super.onPause();
+    }
+
+    @Override
     protected void onResume() {
+        try { nativeSetAppPaused(false); } catch (Throwable ignored) {}
         super.onResume();
         refocusSurface();
+        try { SDLControllerManager.pollInputDevices(); } catch (Throwable ignored) {}
+        syncGamepadConnectionTransition();
         try {
             nativeTriggerEpicPoll();
         } catch (Throwable ignored) {}
@@ -684,8 +861,11 @@ public class UnrailedActivity extends SDLActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
+            try { nativeSetAppPaused(false); } catch (Throwable ignored) {}
             applyImmersiveMode();
             refocusSurface();
+            try { SDLControllerManager.pollInputDevices(); } catch (Throwable ignored) {}
+            syncGamepadConnectionTransition();
             try { nativeTriggerEpicPoll(); } catch (Throwable ignored) {}
         }
     }

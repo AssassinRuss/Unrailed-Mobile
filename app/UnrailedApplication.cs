@@ -47,9 +47,14 @@ namespace UnrailedAndroidHost
         private static ManagedGetStrDelegate? _cbGetManagedTelemetry;
         private static ManagedTextInputResultDelegate? _cbTextInputResult;
         private static ManagedActionDelegate? _cbClearPings;
+        private static ManagedSetIntDelegate? _cbSetInputMode;
         private static readonly object _textInputLock = new();
         private static Action<bool, string>? _pendingTextInputCallback;
         private static int _clearPingsRequested;
+        private static int _requestedInputMode = -1; // 0 = Touch, 1 = Gamepad
+        private static bool _pendingGamepadRebind;
+        private static int _lastActiveGamepadSlot = -1;
+        private static int _lastNotifiedJavaMode = -1;
         private static long _prevAllocBytes;
         private static long _prevAllocTickMs;
 
@@ -83,6 +88,15 @@ namespace UnrailedAndroidHost
 
         [DllImport("unrailed_main", CallingConvention = CallingConvention.Cdecl)]
         private static extern void unrailed_set_clear_pings_callback(ManagedActionDelegate fn);
+
+        [DllImport("unrailed_main", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int unrailed_is_app_paused();
+
+        [DllImport("unrailed_main", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void unrailed_set_managed_input_mode_callback(ManagedSetIntDelegate fn);
+
+        [DllImport("unrailed_main", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void unrailed_notify_input_mode_to_java(int isGamepad);
 
         [DllImport("unrailed_main", CallingConvention = CallingConvention.Cdecl)]
         private static extern int unrailed_request_text_input(
@@ -155,6 +169,8 @@ namespace UnrailedAndroidHost
             System.Environment.SetEnvironmentVariable("SDL_HINT_ANDROID_TRAP_BACK_BUTTON", "1");
             System.Environment.SetEnvironmentVariable("SDL_HINT_JOYSTICK_HIDAPI", "0");
             System.Environment.SetEnvironmentVariable("SDL_HINT_ACCELEROMETER_AS_JOYSTICK", "0");
+            System.Environment.SetEnvironmentVariable("SDL_HINT_ANDROID_BLOCK_ON_PAUSE", "0");
+            System.Environment.SetEnvironmentVariable("SDL_HINT_ANDROID_BLOCK_ON_PAUSE_PAUSEAUDIO", "1");
 
             try
             {
@@ -265,6 +281,216 @@ namespace UnrailedAndroidHost
                     }
                 }
             };
+
+            // Keep game loop & Photon client alive cleanly in background without issuing GL calls
+            Microsoft.Xna.Framework.Game.AndroidShouldSuppressDraw = () => unrailed_is_app_paused() != 0;
+
+            _cbSetInputMode = isGamepad =>
+            {
+                int target = isGamepad != 0 ? 1 : 0;
+                Interlocked.Exchange(ref _requestedInputMode, target);
+                _pendingGamepadRebind = (target == 1);
+            };
+            unrailed_set_managed_input_mode_callback(_cbSetInputMode);
+
+            F.FB.AndroidAfterInputPoll = fbObj =>
+            {
+                if (fbObj is not F.FB fb) return;
+                HandleAndroidDynamicInput(fb);
+            };
+        }
+
+        private static bool HasRealGamepadActivity(o.oi ctrl, d.de dev)
+        {
+            if (((F.Fc)ctrl).D().a() != F.FD.Button.None)
+                return true;
+
+            int slot = ctrl.BPS;
+            var states = dev.A();
+            if (states == null || slot < 0 || slot >= states.Length)
+                return false;
+
+            var gs = states[slot];
+            if (!gs.IsConnected)
+                return false;
+
+            var b = gs.Buttons;
+            if (b.A == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                b.B == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                b.X == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                b.Y == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                b.Start == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                b.Back == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                b.LeftShoulder == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                b.RightShoulder == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                b.LeftStick == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                b.RightStick == Microsoft.Xna.Framework.Input.ButtonState.Pressed)
+            {
+                return true;
+            }
+
+            var dp = gs.DPad;
+            if (dp.Up == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                dp.Down == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                dp.Left == Microsoft.Xna.Framework.Input.ButtonState.Pressed ||
+                dp.Right == Microsoft.Xna.Framework.Input.ButtonState.Pressed)
+            {
+                return true;
+            }
+
+            if (gs.Triggers.Left > 0.20f || gs.Triggers.Right > 0.20f)
+                return true;
+
+            var ts = gs.ThumbSticks;
+            if (Math.Abs(ts.Left.X) > 0.25f || Math.Abs(ts.Left.Y) > 0.25f ||
+                Math.Abs(ts.Right.X) > 0.25f || Math.Abs(ts.Right.Y) > 0.25f)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static void RebindSingleLocalPlayer(F.FB fb, F.Fc targetFc)
+        {
+            fb.abT = targetFc;
+            if (D.Dh.d() != 1) return;
+
+            var localPlayers = D.Dh.D();
+            if (localPlayers == null) return;
+
+            D.Dh? dh = null;
+            int count = 0;
+            foreach (var item in localPlayers)
+            {
+                dh ??= item;
+                count++;
+            }
+            if (count != 1 || dh == null) return;
+            F.Fc? oldFc = dh.ql;
+            if (ReferenceEquals(oldFc, targetFc)) return;
+
+            var layers = D.Du.A()?.ak();
+            if (layers != null)
+            {
+                foreach (var layer in layers)
+                {
+                    var players = layer?.D<a.A.aAy>();
+                    if (players == null) continue;
+                    foreach (var p in players)
+                    {
+                        if (p != null && (ReferenceEquals(p.BG(), oldFc) || ReferenceEquals(p.BE(), dh)))
+                        {
+                            p.A(targetFc);
+                        }
+                    }
+                }
+            }
+            dh.ql = targetFc;
+        }
+
+        private static void NotifyJavaInputModeIfChanged(int isGamepad)
+        {
+            if (Interlocked.Exchange(ref _lastNotifiedJavaMode, isGamepad) != isGamepad)
+            {
+                unrailed_notify_input_mode_to_java(isGamepad);
+            }
+        }
+
+        private static void HandleAndroidDynamicInput(F.FB fb)
+        {
+            try
+            {
+                o.oJ? kb = null;
+                foreach (var fc in fb.abV)
+                {
+                    if (fc is o.oJ j)
+                    {
+                        kb = j;
+                        break;
+                    }
+                }
+                if (kb == null) return;
+
+                o.oi? activeOi = null;
+                o.oi? preferredConnectedOi = null;
+                o.oi? firstConnectedOi = null;
+
+                foreach (var oiCtrl in fb.abu)
+                {
+                    bool conn = ((F.Fc)oiCtrl).f() || fb.abU.B(oiCtrl.BPS);
+                    if (!conn) continue;
+
+                    if (oiCtrl.BPW == null)
+                    {
+                        try { oiCtrl.G(); } catch { }
+                    }
+                    firstConnectedOi ??= oiCtrl;
+                    if (oiCtrl.BPS == _lastActiveGamepadSlot)
+                    {
+                        preferredConnectedOi = oiCtrl;
+                    }
+                    if (activeOi == null && HasRealGamepadActivity(oiCtrl, fb.abU))
+                    {
+                        activeOi = oiCtrl;
+                    }
+                }
+
+                // Prevent Unrailed's "Retry controller" error modal if the currently bound gamepad disconnects in single-player.
+                if (D.Dh.d() == 1 && firstConnectedOi == null)
+                {
+                    var localPlayers = D.Dh.D();
+                    if (localPlayers != null)
+                    {
+                        foreach (var lp in localPlayers)
+                        {
+                            if (lp.ql is o.oi boundOi && !((F.Fc)boundOi).f())
+                            {
+                                _pendingGamepadRebind = false;
+                                RebindSingleLocalPlayer(fb, kb);
+                                NotifyJavaInputModeIfChanged(0);
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                int req = Interlocked.Exchange(ref _requestedInputMode, -1);
+                bool kbPressed = ((F.Fc)kb).D().a() != F.FD.Button.None;
+
+                if (activeOi != null)
+                {
+                    _pendingGamepadRebind = false;
+                    _lastActiveGamepadSlot = activeOi.BPS;
+                    RebindSingleLocalPlayer(fb, activeOi);
+                    NotifyJavaInputModeIfChanged(1);
+                    return;
+                }
+
+                if (req == 0 || (kbPressed && req != 1))
+                {
+                    _pendingGamepadRebind = false;
+                    RebindSingleLocalPlayer(fb, kb);
+                    NotifyJavaInputModeIfChanged(0);
+                    return;
+                }
+
+                if (req == 1 || _pendingGamepadRebind)
+                {
+                    o.oi? targetOi = preferredConnectedOi ?? firstConnectedOi;
+                    if (targetOi != null)
+                    {
+                        _pendingGamepadRebind = false;
+                        _lastActiveGamepadSlot = targetOi.BPS;
+                        RebindSingleLocalPlayer(fb, targetOi);
+                        NotifyJavaInputModeIfChanged(1);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn(Tag, $"HandleAndroidDynamicInput error: {ex.Message}");
+            }
         }
 
         private static void RegisterManagedTelemetryCallback()

@@ -5,8 +5,8 @@
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <OutputType>Exe</OutputType>
     <ApplicationId>com.mobileports.unrailed</ApplicationId>
-    <ApplicationVersion>2</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>3</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.2</ApplicationDisplayVersion>
     <AndroidManifest>AndroidManifest.xml</AndroidManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AndroidEnableProfiler>false</AndroidEnableProfiler>
