@@ -69,6 +69,7 @@
     <AndroidNativeLibrary Include="..\native\out\arm64-v8a\*.so" Abi="arm64-v8a" />
     <AndroidJavaLibrary Include="..\native\out\sdl2.jar" />
     <AndroidJavaSource Include="Java\TouchOverlayView.java" />
+    <AndroidJavaSource Include="Java\OnlineKeepAliveService.java" />
     <AndroidJavaSource Include="Java\TelemetryFileProvider.java" />
     <AndroidJavaSource Include="Java\TelemetryMonitor.java" />
     <AndroidJavaSource Include="Java\UnrailedActivity.java" />

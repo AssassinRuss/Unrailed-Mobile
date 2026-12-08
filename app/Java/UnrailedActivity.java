@@ -829,6 +829,7 @@ public class UnrailedActivity extends SDLActivity {
         if (inputManager != null) {
             try { inputManager.unregisterInputDeviceListener(inputDeviceListener); } catch (Throwable ignored) {}
         }
+        OnlineKeepAliveService.stopIfRunning(this);
         try { nativeUnbindActivity(); } catch (Throwable ignored) {}
         if (telemetryMonitor != null) {
             telemetryMonitor.stop();
@@ -841,12 +842,16 @@ public class UnrailedActivity extends SDLActivity {
         if (touchOverlay != null) {
             touchOverlay.releaseAllInputs();
         }
+        if (!isFinishing()) {
+            OnlineKeepAliveService.startForBackground(this);
+        }
         try { nativeSetAppPaused(true); } catch (Throwable ignored) {}
         super.onPause();
     }
 
     @Override
     protected void onResume() {
+        OnlineKeepAliveService.stopIfRunning(this);
         try { nativeSetAppPaused(false); } catch (Throwable ignored) {}
         super.onResume();
         refocusSurface();
