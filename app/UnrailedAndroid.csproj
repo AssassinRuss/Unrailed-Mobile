@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>com.mobileports.unrailed</ApplicationId>
+    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
+    <AndroidManifest>AndroidManifest.xml</AndroidManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AndroidEnableProfiler>false</AndroidEnableProfiler>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidStoreUncompressedFileExtensions>.zip</AndroidStoreUncompressedFileExtensions>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugSymbols>false</DebugSymbols>
+    <DebugType>none</DebugType>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <EnableLLVM>true</EnableLLVM>
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+  </PropertyGroup>
+
+  <Import Project="signing.props" Condition="Exists('signing.props')" />
+
+  <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <TrimmerRootAssembly Include="UnrailedPCEpic" RootMode="All" />
+    <TrimmerRootAssembly Include="FNA" RootMode="All" />
+    <TrimmerRootAssembly Include="UnrailedAndroid" RootMode="All" />
+    <TrimmerRootAssembly Include="Newtonsoft.Json" RootMode="All" />
+    <TrimmerRootAssembly Include="K4os.Compression.LZ4" RootMode="All" />
+    <TrimmerRootAssembly Include="K4os.Compression.LZ4.Streams" RootMode="All" />
+    <TrimmerRootAssembly Include="K4os.Hash.xxHash" RootMode="All" />
+    <TrimmerRootAssembly Include="System.Net.Sockets" RootMode="All" />
+    <TrimmerRootAssembly Include="System.Net.NameResolution" RootMode="All" />
+    <TrimmerRootAssembly Include="System.Net.Http" RootMode="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="UnrailedPCEpic">
+      <HintPath>libs_managed\UnrailedPCEpic.dll</HintPath>
+    </Reference>
+    <Reference Include="FNA">
+      <HintPath>libs_managed\FNA.dll</HintPath>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>libs_managed\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <Reference Include="K4os.Compression.LZ4">
+      <HintPath>libs_managed\K4os.Compression.LZ4.dll</HintPath>
+    </Reference>
+    <Reference Include="K4os.Compression.LZ4.Streams">
+      <HintPath>libs_managed\K4os.Compression.LZ4.Streams.dll</HintPath>
+    </Reference>
+    <Reference Include="K4os.Hash.xxHash">
+      <HintPath>libs_managed\K4os.Hash.xxHash.dll</HintPath>
+    </Reference>
+    <Reference Include="UnrailedCrashDumper">
+      <HintPath>libs_managed\UnrailedCrashDumper.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <AndroidNativeLibrary Include="..\native\out\arm64-v8a\*.so" Abi="arm64-v8a" />
+    <AndroidJavaLibrary Include="..\native\out\sdl2.jar" />
+    <AndroidJavaSource Include="Java\TouchOverlayView.java" />
+    <AndroidJavaSource Include="Java\TelemetryFileProvider.java" />
+    <AndroidJavaSource Include="Java\TelemetryMonitor.java" />
+    <AndroidJavaSource Include="Java\UnrailedActivity.java" />
+    <AndroidAsset Include="Assets\unrailed_content.zip" />
+  </ItemGroup>
+</Project>

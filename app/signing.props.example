@@ -1,0 +1,10 @@
+<!-- Copy this file to app/signing.props (gitignored) and fill in your own Release keystore details -->
+<Project>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>your-release.keystore</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>your_key_alias</AndroidSigningKeyAlias>
+    <AndroidSigningKeyPass>CHANGE_ME</AndroidSigningKeyPass>
+    <AndroidSigningStorePass>CHANGE_ME</AndroidSigningStorePass>
+  </PropertyGroup>
+</Project>

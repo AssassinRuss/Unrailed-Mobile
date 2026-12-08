@@ -1,0 +1,30 @@
+# Build outputs
+app/bin/
+app/obj/
+tools/*/bin/
+tools/*/obj/
+native/build/
+native/out/
+
+# Third-party, downloaded tools & retail/decompiled game assets (NEVER commit!)
+native/third_party/
+extracted/
+tools/obfuscator_src/
+tools/dotnet-install.ps1
+app/Assets/unrailed_content.zip
+app/libs_managed/
+
+# Local notes, signing secrets, builds & screenshots
+PORT_AUDIT.md
+app/signing.props
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+*.pem
+*.log
+*.tmp
+*.user
+.vs/
+/*.png
