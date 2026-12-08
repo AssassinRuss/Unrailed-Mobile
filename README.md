@@ -66,6 +66,9 @@ In the top-right corner of the screen there are **three utility buttons** that w
 | **`PAD`** *(Dark)* | **Tap** | Opens the **live Touch Layout Editor**:<br>• **Drag** any button or the joystick anywhere on the screen.<br>• **Target (`Цель`)** — switch between resizing **All** controls or one specific button (or tap a button directly).<br>• **Size (`Размер`)** — adjust scale from `55%` to `175%`.<br>• **Opacity (`Прозр.`)** — adjust transparency from `15%` to `100%`.<br>• **Shown / Hidden (`Показано` / `Скрыто`)** — hide on-screen controls completely (ideal when playing with a physical gamepad).<br>• **Reset (`Сброс`)** / **Done (`Готово`)** — reset to defaults or save your layout. |
 | **`NET`** *(Blue)* | **Tap** | Opens **Multiplayer & Account Settings**:<br>• Switch between **Official Online (Epic + Crossplay)** *(requires Unrailed! in your Epic Games library)* and **LAN / Direct IP** *(no Epic account required)*.<br>• **Sign in / Sign out** of your Epic Games account via browser device code.<br>• Enter the **Host IP** (and see your own device's local IPs) for LAN or VPN sessions. |
 
+> [!TIP]
+> **Online won't connect even though Epic Games is signed in?** Open **`NET`**, sign out of your Epic Games account, and sign back in — this refreshes the session and fixes most connection errors.
+
 ### Top-Left Quick Row (`ESC` / `HERO` / `PIN✕`)
 
 In the top-left corner there is a row of **three quick buttons**:
