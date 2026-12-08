@@ -2,7 +2,7 @@
 
 # 🚂 Unrailed! Mobile (Unofficial Android Port)
 
-**English** | **[Русский](README.ru.md)**
+**English** | **[Русский](README.ru.md)** | **[Releases](https://github.com/AssassinRuss/Unrailed-Mobile/releases)**
 
 *Unrailed Mobile is an unofficial (fan-made) mobile version of the game **Unrailed!** optimized for a wide range of Android devices and featuring online multiplayer capabilities.*
 
@@ -10,6 +10,7 @@
 ![Multiplayer](https://img.shields.io/badge/Multiplayer-Crossplay%20Online%20%26%20LAN-blue)
 ![Controls](https://img.shields.io/badge/Controls-Touch%20%2B%20Gamepad-orange)
 ![AI Assisted](https://img.shields.io/badge/Developed%20with-AI%20Assistance-purple)
+![License](https://img.shields.io/badge/License-MIT-green)
 
 </div>
 
@@ -32,7 +33,8 @@
 
 ## 🤖 About & AI Disclosure
 
-This port was created **with the help of AI (neural networks)** under human direction, system architecture guidance, testing, and quality assurance on real Android hardware.
+- **Author:** **[AssassinRuss](https://github.com/AssassinRuss)**
+- **Development method:** Created **with the help of AI (neural networks)** under human direction, system architecture guidance, testing, and quality assurance on real Android hardware.
 
 The goal of this project is to bring a smooth, universal, well-optimized mobile experience of **Unrailed!** across a wide range of Android `arm64-v8a` smartphones and tablets (MediaTek Dimensity/Helio, Qualcomm Snapdragon, Exynos, Tensor, etc.) — from budget/mid-range devices to high-refresh-rate flagships.
 
