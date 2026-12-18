@@ -7,6 +7,7 @@
 *Unrailed Mobile is an unofficial (fan-made) mobile version of the game **Unrailed!** optimized for a wide range of Android devices and featuring online multiplayer capabilities.*
 
 ![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(arm64--v8a)-3DDC84?logo=android&logoColor=white)
+[![Latest Release](https://img.shields.io/github/v/release/AssassinRuss/Unrailed-Mobile?label=Latest%20APK&color=2EA44F)](https://github.com/AssassinRuss/Unrailed-Mobile/releases/latest)
 ![Multiplayer](https://img.shields.io/badge/Multiplayer-Crossplay%20Online%20%26%20LAN-blue)
 ![Controls](https://img.shields.io/badge/Controls-Touch%20%2B%20Gamepad-orange)
 ![AI Assisted](https://img.shields.io/badge/Developed%20with-AI%20Assistance-purple)
@@ -19,6 +20,7 @@
 ## 📑 Table of Contents
 
 - [About & AI Disclosure](#about--ai-disclosure)
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [On-Screen Buttons & Controls](#on-screen-buttons--controls)
   - [Top-Right Utility Bar (`STAT` / `PAD` / `NET`)](#top-right-utility-bar-stat--pad--net)
@@ -40,6 +42,16 @@ The goal of this project is to bring a smooth, universal, well-optimized mobile 
 
 ---
 
+## 📸 Screenshots
+
+| Main Menu & Touch Controls | Online Lobby (Gamepad Mode) |
+| :---: | :---: |
+| ![Main Menu & Touch Controls](docs/screenshots/menu_touch.jpg) | ![Gamepad Mode](docs/screenshots/gamepad_mode.jpg) |
+| **Live Touch Layout Editor (`PAD`)** | **Compact Telemetry HUD (`STAT` Long Press)** |
+| ![PAD Layout Editor](docs/screenshots/pad_editor.jpg) | ![STAT Telemetry HUD](docs/screenshots/stat_hud.jpg) |
+
+---
+
 ## ✨ Features
 
 - **Wide Device Support:** Targets `Android 7.0+` (API 24+, `arm64-v8a`), dynamically scales to any screen resolution and aspect ratio, and runs cool with low CPU usage thanks to native ARM64 AOT + LLVM compilation and mobile TBDR GPU optimizations.
@@ -47,7 +59,8 @@ The goal of this project is to bring a smooth, universal, well-optimized mobile 
   - **Official Online:** Sign in with your **Epic Games** account and play crossplay lobbies with PC and mobile players (create rooms, join by Session ID, or join random games). **Requires a legally owned copy of Unrailed! in your Epic Games library** — ownership is verified directly by Epic's servers (this port does **not** bypass DRM or ownership checks).
   - **LAN / Direct IP:** Play locally over Wi-Fi or VPN without an Epic account.
 - **Native Android Keyboard for Text Input:** Entering a **Session ID** or **Map Seed** automatically opens a native Android input dialog with the soft keyboard and a one-tap **Paste** button.
-- **Customizable Touch Controls + Native Gamepad:** Includes a built-in live layout editor (`PAD`) and full untouched hardware controller/gamepad support.
+- **Customizable Touch Controls + Native Gamepad:** Includes a built-in live layout editor (`PAD`) and full untouched Bluetooth/USB hardware controller support.
+- **Background Lobby Keepalive:** Briefly switching apps (e.g., to pair a Bluetooth controller or answer a message) starts a temporary background keepalive service for up to **5 minutes**, preventing Android 15/16 from immediately dropping your online session socket.
 - **Built-in Telemetry & Performance HUD:** Record up to 5 minutes of frame timing, CPU/GPU, RAM, and thermal metrics and share the report in one tap (`STAT`).
 - **Mobile Quality-of-Life Tweaks:** Extra in-game graphics controls (MSAA, Shadow Resolution, Render Resolution scaling) and automatic skipping of intrusive full-screen dimmed spotlight tutorial popups.
 
@@ -87,7 +100,7 @@ In the top-left corner there is a row of **three quick buttons**:
 - **`OK`:** Confirm / accept in menus.
 - **`EMOTE`:** Open the emoji wheel.
 - **Direct Screen Tap:** Tap UI elements or place map pings.
-- **Hardware Gamepad (Bluetooth / USB):** Plug-and-play with the original PC/console control scheme. You can hide touch buttons via `PAD` → `Hidden`.
+- **Hardware Gamepad (Bluetooth / USB):** Plug-and-play with the original PC/console control scheme. You can also hide touch buttons anytime via `PAD` → `Hidden`.
 
 ---
 
@@ -111,8 +124,11 @@ Extra mobile-oriented options are integrated directly into the game's native **S
 
 ## 📲 Installation & Safe Updating
 
+- **Download:** Grab the latest APK from **[GitHub Releases](https://github.com/AssassinRuss/Unrailed-Mobile/releases/latest)**.
 - **Requirements:** Android **7.0+** (`arm64-v8a` / 64-bit device), ~500 MB free storage.
 - **Updating to a newer version:** Simply install the new APK **directly on top** of your existing installation (tap **Update**). **Do not uninstall** the old version first — this preserves all your saves, graphics settings, `PAD` layout, and Epic Games sign-in.
+- **Auto-updates via Obtainium:** You can add `https://github.com/AssassinRuss/Unrailed-Mobile` in **[Obtainium](https://obtainium.imranr.dev/)** to track and install new APK releases automatically.
+- **Install failed?** Make sure the APK download finished completely, your device runs `arm64-v8a` Android 7.0+, **"Install unknown apps"** is enabled for your browser/file manager, and no third-party re-signed build is already installed with the same package ID.
 
 ---
 
